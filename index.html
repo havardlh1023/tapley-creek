@@ -69,7 +69,8 @@ const raw = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), 
 const getKey = async () => key ||= (await (await fetch(BOARD + '?q=key', { credentials: 'omit' })).json()).key;
 bell();
 if (can) (async () => {
-  try { reg = await navigator.serviceWorker.register('sw.js'); sub = await reg.pushManager.getSubscription(); if (sub && Notification.permission !== 'granted') sub = null; bell(); if (sub) await tell({ on: 1, to: sub.endpoint }); else await getKey(); } catch {}
+  try { reg = await navigator.serviceWorker.register('sw.js'); sub = await reg.pushManager.getSubscription(); if (sub && Notification.permission !== 'granted') sub = null; bell(); if (sub) await tell({ on: 1, to: sub.endpoint }); } catch {}
+  if (!sub) getKey().catch(() => {});
 })();
 $('bell').onclick = async () => {
   if (!can) return show('Save the app first', '<li>iPhones only allow alerts from a saved app. Tap <b>Got it</b>, then tap <b>Save app to home screen</b>.</li><li>Open Tapley Creek from the <b>buck icon</b>.</li><li>Tap <b>Turn on check-in alerts</b> there.</li>', 'Needs iOS 16.4 or newer.');
@@ -79,6 +80,7 @@ $('bell').onclick = async () => {
     else {
       if (await Notification.requestPermission() !== 'granted') return show('Alerts are blocked', '<li>Open your phone’s <b>Settings</b>.</li><li>Find <b>Notifications</b>, then <b>Tapley Creek</b> or your browser.</li><li>Allow notifications, then come back and try again.</li>', 'Your phone is blocking alerts from this app.');
       b.textContent = 'Turning on…';
+      reg ||= await navigator.serviceWorker.register('sw.js');
       const s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw(await getKey()) });
       try { await tell({ on: 1, to: s.endpoint }); } catch (e) { await s.unsubscribe(); throw e; }
       sub = s;
