@@ -11,8 +11,10 @@ html,body{height:100%;margin:0;background:#ff6a13;color:#1a0d02;font:600 18px/1.
 body{box-sizing:border-box;padding-top:env(safe-area-inset-top);display:flex;flex-direction:column}
 [hidden]{display:none!important}
 button{font:700 18px/1.2 "Trebuchet MS",sans-serif;min-height:48px;padding:8px 16px;border:0;border-radius:8px;background:#1c3a24;color:#fff;cursor:pointer}
-#bar{padding:8px 12px;background:#1a0d02}
-#save{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1a0d02}
+#bar{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px;background:#1a0d02}
+#bar button{flex:1 1 210px}
+#bell.on{min-height:36px;padding:4px 12px;font-size:15px;background:none;text-decoration:underline}
+#save{display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1a0d02}
 #save img{width:32px;border-radius:7px}
 #box{position:relative;flex:1;min-height:0}
 #w{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
@@ -23,14 +25,18 @@ dialog::backdrop{background:#000a}
 h2{margin:0 0 10px;font-size:24px;line-height:1.15}li{margin:0 0 12px}ol{margin:0 0 16px;padding-left:26px}
 dialog button{width:100%}dialog svg{width:22px;height:22px;vertical-align:-4px}dialog p{font-weight:400;font-size:16px;margin:0 0 16px}
 </style></head><body>
-<div id="bar" hidden><button id="save"><img src="icon-192.png" alt="">Save app to home screen</button></div>
+<div id="bar" hidden><button id="save" hidden><img src="icon-192.png" alt="">Save app to home screen</button><button id="bell" hidden>Turn on check-in alerts</button></div>
 <div id="box"><div id="w"><img src="icon-192.png" alt=""><p id="t">Opening the board…</p></div></div>
-<dialog id="how"><h2>Save it to your phone</h2><ol id="steps"></ol><p id="tip"></p><button id="ok">Got it</button></dialog>
+<dialog id="how"><h2 id="head"></h2><ol id="steps"></ol><p id="tip"></p><button id="ok">Got it</button></dialog>
 <script>
 const BOARD = 'https://script.google.com/macros/s/AKfycbwAyzpsP_Qpc221bOoRjomVJVtG-la1Bs3_ZVxo-LeFqIMX2N0RdBKkYuipPwhtLv_8NA/exec';
 const $ = i => document.getElementById(i), ua = navigator.userAgent;
 const f = document.createElement('iframe');
-f.src = BOARD; f.title = 'Tapley Creek Check In'; f.allow = 'clipboard-write';
+// a random id for this phone, so it is not alerted about its own check-ins
+let dev = '';
+try { dev = localStorage.getItem('dev') || ''; } catch {}
+if (!dev) { dev = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('dev', dev); } catch {} }
+f.src = BOARD + '?d=' + dev; f.title = 'Tapley Creek Check In'; f.allow = 'clipboard-write';
 $('box').append(f);
 setTimeout(() => $('t').textContent = 'Still opening. Check your signal.', 12000);
 
@@ -39,17 +45,45 @@ const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.ma
 const android = /Android/.test(ua);
 const saved = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 let ask = null;
-$('bar').hidden = saved || !(ios || android);
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; if (!saved) $('bar').hidden = false; });
-addEventListener('appinstalled', () => $('bar').hidden = true);
+const bar = () => $('bar').hidden = $('save').hidden && $('bell').hidden;
+$('save').hidden = saved || !(ios || android); bar();
+const show = (head, steps, tip) => { $('head').textContent = head; $('steps').innerHTML = steps; $('tip').textContent = tip; $('how').showModal(); };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; if (!saved) { $('save').hidden = false; bar(); } });
+addEventListener('appinstalled', () => { $('save').hidden = true; bar(); });
 const share = '<svg viewBox="0 0 24 24" fill="none" stroke="#0a6cff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 6.5 12 3l4 3.5M8 10H5v11h14V10h-3"/></svg>';
 $('save').onclick = async () => {
   if (ask) { const a = ask; ask = null; a.prompt(); await a.userChoice; return; }
-  $('steps').innerHTML = ios
+  show('Save it to your phone', ios
     ? `<li>Tap the <b>Share</b> button ${share}. If you don’t see it, tap the three dots first.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>`
-    : '<li>Tap the <b>three dots</b> at the top right.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Add</b> or <b>Install</b>.</li>';
-  $('tip').textContent = `Don’t see that choice? Open this page in ${ios ? 'Safari' : 'Chrome'} and try again.`;
-  $('how').showModal();
+    : '<li>Tap the <b>three dots</b> at the top right.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Add</b> or <b>Install</b>.</li>',
+    `Don’t see that choice? Open this page in ${ios ? 'Safari' : 'Chrome'} and try again.`);
 };
 $('ok').onclick = () => $('how').close();
+
+// Check-in alerts, one phone at a time
+const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let sub = null, reg = null, key = '';
+const bell = () => { $('bell').hidden = !can && !ios; $('bell').className = sub ? 'on' : ''; $('bell').textContent = sub ? 'Check-in alerts are on. Turn off' : 'Turn on check-in alerts'; bar(); };
+const tell = async d => { const r = await (await fetch(BOARD, { method: 'POST', credentials: 'omit', body: JSON.stringify({ dev, ...d }) })).json(); if (!r.ok) throw Error(r.error); };
+const raw = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const getKey = async () => key ||= (await (await fetch(BOARD + '?q=key', { credentials: 'omit' })).json()).key;
+bell();
+if (can) (async () => {
+  try { reg = await navigator.serviceWorker.register('sw.js'); sub = await reg.pushManager.getSubscription(); if (sub && Notification.permission !== 'granted') sub = null; bell(); if (sub) await tell({ on: 1, to: sub.endpoint }); else await getKey(); } catch {}
+})();
+$('bell').onclick = async () => {
+  if (!can) return show('Save the app first', '<li>iPhones only allow alerts from a saved app. Tap <b>Got it</b>, then tap <b>Save app to home screen</b>.</li><li>Open Tapley Creek from the <b>buck icon</b>.</li><li>Tap <b>Turn on check-in alerts</b> there.</li>', 'Needs iOS 16.4 or newer.');
+  const b = $('bell'); b.disabled = true;
+  try {
+    if (sub) { await tell({}); await sub.unsubscribe(); sub = null; }
+    else {
+      if (await Notification.requestPermission() !== 'granted') return show('Alerts are blocked', '<li>Open your phone’s <b>Settings</b>.</li><li>Find <b>Notifications</b>, then <b>Tapley Creek</b> or your browser.</li><li>Allow notifications, then come back and try again.</li>', 'Your phone is blocking alerts from this app.');
+      b.textContent = 'Turning on…';
+      const s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw(await getKey()) });
+      try { await tell({ on: 1, to: s.endpoint }); } catch (e) { await s.unsubscribe(); throw e; }
+      sub = s;
+    }
+  } catch { show('That didn’t work', '<li>Check your signal.</li><li>Try the button again.</li>', 'Nothing was changed. Check-in still works as usual.'); }
+  finally { b.disabled = false; bell(); }
+};
 </script></body></html>
