@@ -6,19 +6,50 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Tapley Creek">
 <link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.json">
-<style>html,body{height:100%;margin:0;background:#ff6a13;color:#1a0d02;font:600 19px/1.4 "Trebuchet MS",sans-serif}
-body{padding-top:env(safe-area-inset-top);box-sizing:border-box}
+<style>
+html,body{height:100%;margin:0;background:#ff6a13;color:#1a0d02;font:600 18px/1.4 "Trebuchet MS",sans-serif}
+body{box-sizing:border-box;padding-top:env(safe-area-inset-top);display:flex;flex-direction:column}
+[hidden]{display:none!important}
+button{font:700 18px/1.2 "Trebuchet MS",sans-serif;min-height:48px;padding:8px 16px;border:0;border-radius:8px;background:#1c3a24;color:#fff;cursor:pointer}
+#bar{padding:8px 12px;background:#1a0d02}
+#save{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1a0d02}
+#save img{width:32px;border-radius:7px}
+#box{position:relative;flex:1;min-height:0}
 #w{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
 #w img{width:132px;border-radius:28px}#w p{margin:0;max-width:30ch}
-iframe{position:relative;display:block;width:100%;height:100%;border:0}</style></head><body>
-<div id="w"><img src="icon-192.png" alt=""><p id="t">Opening the board…</p></div>
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+dialog{border:0;border-radius:14px;padding:22px;width:min(420px,calc(100vw - 32px));box-sizing:border-box;background:#fff;color:#1a0d02}
+dialog::backdrop{background:#000a}
+h2{margin:0 0 10px;font-size:24px;line-height:1.15}li{margin:0 0 12px}ol{margin:0 0 16px;padding-left:26px}
+dialog button{width:100%}dialog svg{width:22px;height:22px;vertical-align:-4px}dialog p{font-weight:400;font-size:16px;margin:0 0 16px}
+</style></head><body>
+<div id="bar" hidden><button id="save"><img src="icon-192.png" alt="">Save app to home screen</button></div>
+<div id="box"><div id="w"><img src="icon-192.png" alt=""><p id="t">Opening the board…</p></div></div>
+<dialog id="how"><h2>Save it to your phone</h2><ol id="steps"></ol><p id="tip"></p><button id="ok">Got it</button></dialog>
 <script>
-// Paste the web app link from Google between the quotes. It ends in /exec
 const BOARD = 'https://script.google.com/macros/s/AKfycbwAyzpsP_Qpc221bOoRjomVJVtG-la1Bs3_ZVxo-LeFqIMX2N0RdBKkYuipPwhtLv_8NA/exec';
-if (BOARD) {
-  const f = document.createElement('iframe');
-  f.src = BOARD; f.title = 'Tapley Creek Check In'; f.allow = 'clipboard-write';
-  document.body.append(f);
-  setTimeout(() => document.getElementById('t').textContent = 'Still opening. Check your signal.', 12000);
-} else document.getElementById('t').textContent = 'Almost ready. The board has not been connected yet.';
+const $ = i => document.getElementById(i), ua = navigator.userAgent;
+const f = document.createElement('iframe');
+f.src = BOARD; f.title = 'Tapley Creek Check In'; f.allow = 'clipboard-write';
+$('box').append(f);
+setTimeout(() => $('t').textContent = 'Still opening. Check your signal.', 12000);
+
+// Save button: a real install prompt on Android, step-by-step help on iPhone (Apple allows no prompt)
+const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const android = /Android/.test(ua);
+const saved = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+let ask = null;
+$('bar').hidden = saved || !(ios || android);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; if (!saved) $('bar').hidden = false; });
+addEventListener('appinstalled', () => $('bar').hidden = true);
+const share = '<svg viewBox="0 0 24 24" fill="none" stroke="#0a6cff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 6.5 12 3l4 3.5M8 10H5v11h14V10h-3"/></svg>';
+$('save').onclick = async () => {
+  if (ask) { const a = ask; ask = null; a.prompt(); await a.userChoice; return; }
+  $('steps').innerHTML = ios
+    ? `<li>Tap the <b>Share</b> button ${share}. If you don’t see it, tap the three dots first.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>`
+    : '<li>Tap the <b>three dots</b> at the top right.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Add</b> or <b>Install</b>.</li>';
+  $('tip').textContent = `Don’t see that choice? Open this page in ${ios ? 'Safari' : 'Chrome'} and try again.`;
+  $('how').showModal();
+};
+$('ok').onclick = () => $('how').close();
 </script></body></html>
